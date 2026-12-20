@@ -1,0 +1,45 @@
+{
+  "name": "open-harness",
+  "version": "0.1.0",
+  "description": "Open-source agentic coding harness combining interactive CLI/TUI, Docker sandboxing, MCP integration, and a Devin-style Web Studio.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "open-harness": "./dist/bin/open-harness.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "docker",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && cp -r src/web/public dist/web/public && chmod +x dist/bin/open-harness.js",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start:web": "node dist/bin/open-harness.js web"
+  },
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "agentic-harness",
+    "devin",
+    "claude-code",
+    "codex",
+    "mcp",
+    "cli",
+    "llm"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}
