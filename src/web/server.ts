@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleSlashCommand } from "../cli/commands.js";
 import { CodingAgent } from "../core/agent.js";
+import { redactSecrets } from "../core/permissions.js";
 import { SessionStore } from "../core/session.js";
 import type { LLMProvider } from "../providers/base.js";
 import type { HarnessConfig, PermissionMode } from "../types/index.js";
@@ -65,15 +66,19 @@ export async function startWebServer(opts: {
       if (!existing || !isWorkspaceSession(existing.metadata.workspace)) {
         return null;
       }
+      const savedProvider = (existing.metadata.provider as HarnessConfig["provider"]) || opts.config.provider;
+      const providerChanged = savedProvider !== opts.config.provider;
       const agent = new CodingAgent({
         workspace,
         config: {
           ...opts.config,
-          provider: (existing.metadata.provider as HarnessConfig["provider"]) || opts.config.provider,
+          provider: savedProvider,
+          apiKey: providerChanged ? undefined : opts.config.apiKey,
+          baseUrl: providerChanged ? undefined : opts.config.baseUrl,
           permissionMode: existing.metadata.permissionMode,
           model: existing.metadata.model,
         },
-        provider: opts.provider,
+        provider: providerChanged ? undefined : opts.provider,
         sessionStore: store,
         session: existing,
       });
@@ -242,14 +247,16 @@ export async function startWebServer(opts: {
 
         if (message.startsWith("/")) {
           const cmdRes = await handleSlashCommand(message, agent);
-          const reply = cmdRes.output ?? "";
+          const reply = redactSecrets(cmdRes.output ?? "");
           if (message.trim().toLowerCase() !== "/clear") {
             agent.session.messages.push(
               { id: `msg_${Date.now()}_u`, role: "user", content: message, timestamp: Date.now() },
               { id: `msg_${Date.now()}_a`, role: "assistant", content: reply, timestamp: Date.now() }
             );
           }
-          store.save(agent.session);
+          if (store.load(id)) {
+            store.save(agent.session);
+          }
           sendEvent("text_delta", { type: "text_delta", text: reply });
           sendEvent("done", { session: agent.session });
           res.end();
