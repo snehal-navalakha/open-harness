@@ -110,6 +110,18 @@ function pinnedRequest(
         signal,
       },
       (res) => {
+        const status = res.statusCode ?? 0;
+        const location = typeof res.headers.location === "string" ? res.headers.location : undefined;
+        if (status >= 300 && status < 400 && location) {
+          res.resume();
+          resolve({
+            status,
+            statusText: res.statusMessage ?? "",
+            location,
+            body: "",
+          });
+          return;
+        }
         const enc = String(res.headers["content-encoding"] || "").toLowerCase();
         let stream: NodeJS.ReadableStream = res;
         let decompressor: zlib.Gunzip | zlib.BrotliDecompress | zlib.Inflate | undefined;
@@ -211,7 +223,9 @@ export function createWebTools(): ToolDefinition[] {
         }
         const cleaned = res.body
           .replace(/<script[\s\S]*?<\/script>/gi, " ")
+          .replace(/<script\b[\s\S]*$/gi, " ")
           .replace(/<style[\s\S]*?<\/style>/gi, " ")
+          .replace(/<style\b[\s\S]*$/gi, " ")
           .replace(/<[^>]+>/g, " ")
           .replace(/\s+/g, " ")
           .trim()
