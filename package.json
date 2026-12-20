@@ -19,7 +19,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && cp -r src/web/public dist/web/public && chmod +x dist/bin/open-harness.js",
+    "build": "tsc -p tsconfig.json && rm -rf dist/web/public && cp -r src/web/public dist/web/public && chmod +x dist/bin/open-harness.js",
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

@@ -47,7 +47,18 @@ export async function startWebServer(opts: {
 
   function getOrCreateAgent(sessionId?: string): CodingAgent | null {
     if (sessionId && agents.has(sessionId)) {
-      return agents.get(sessionId)!;
+      const cached = agents.get(sessionId)!;
+      if (!cached.isBusy()) {
+        const disk = store.load(sessionId);
+        if (disk && isWorkspaceSession(disk.metadata.workspace) && disk.metadata.updatedAt > cached.session.metadata.updatedAt) {
+          cached.dispose();
+          agents.delete(sessionId);
+        } else {
+          return cached;
+        }
+      } else {
+        return cached;
+      }
     }
     if (sessionId) {
       const existing = store.load(sessionId);
@@ -58,6 +69,7 @@ export async function startWebServer(opts: {
         workspace,
         config: {
           ...opts.config,
+          provider: (existing.metadata.provider as HarnessConfig["provider"]) || opts.config.provider,
           permissionMode: existing.metadata.permissionMode,
           model: existing.metadata.model,
         },
@@ -155,9 +167,15 @@ export async function startWebServer(opts: {
       if (sessionMatch) {
         const id = decodeURIComponent(sessionMatch[1]);
         if (req.method === "GET") {
-          const agent = getOrCreateAgent(id);
-          if (!agent) return sendJson(res, 404, { error: "Session not found" });
-          return sendJson(res, 200, { session: agent.session });
+          const cached = agents.get(id);
+          if (cached?.isBusy()) {
+            return sendJson(res, 200, { session: cached.session });
+          }
+          const loaded = store.load(id);
+          if (!loaded || !isWorkspaceSession(loaded.metadata.workspace)) {
+            return sendJson(res, 404, { error: "Session not found" });
+          }
+          return sendJson(res, 200, { session: loaded });
         }
         if (req.method === "DELETE") {
           const existing = store.load(id);
@@ -224,7 +242,15 @@ export async function startWebServer(opts: {
 
         if (message.startsWith("/")) {
           const cmdRes = await handleSlashCommand(message, agent);
-          sendEvent("text_delta", { type: "text_delta", text: cmdRes.output ?? "" });
+          const reply = cmdRes.output ?? "";
+          if (message.trim().toLowerCase() !== "/clear") {
+            agent.session.messages.push(
+              { id: `msg_${Date.now()}_u`, role: "user", content: message, timestamp: Date.now() },
+              { id: `msg_${Date.now()}_a`, role: "assistant", content: reply, timestamp: Date.now() }
+            );
+          }
+          store.save(agent.session);
+          sendEvent("text_delta", { type: "text_delta", text: reply });
           sendEvent("done", { session: agent.session });
           res.end();
           return;

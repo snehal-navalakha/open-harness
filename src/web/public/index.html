@@ -346,8 +346,20 @@
 
     const $ = (id) => document.getElementById(id);
 
-    async function api(path, opts) {
-      const res = await fetch(path, opts);
+    function authHeaders(extra = {}) {
+      const token = localStorage.getItem("open_harness_token") || "";
+      return token ? { ...extra, authorization: `Bearer ${token}` } : { ...extra };
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { ...opts, headers: authHeaders(opts.headers || {}) });
+      if (res.status === 401) {
+        const entered = window.prompt("Enter open-harness Web Studio bearer token:");
+        if (entered) {
+          localStorage.setItem("open_harness_token", entered.trim());
+          return api(path, opts);
+        }
+      }
       return res.json();
     }
 
@@ -414,15 +426,25 @@
         el.innerHTML = `<div class="msg assistant">Ready. Try asking <strong>"list files in this workspace"</strong> or <strong>"check git status"</strong>, or run <strong>/help</strong>.</div>`;
         return;
       }
+      const toolResultsById = new Map();
+      for (const m of msgs) {
+        if (m.role === "tool" && m.toolCallId) {
+          toolResultsById.set(m.toolCallId, m);
+        }
+      }
+      const renderedToolIds = new Set();
       for (const m of msgs) {
         if (m.role === "user") {
           appendMessageEl("user", m.content);
         } else if (m.role === "assistant") {
           if (m.content) appendMessageEl("assistant", m.content);
           for (const tc of m.toolCalls || []) {
-            appendToolCard(tc.name, JSON.stringify(tc.arguments), "", false);
+            const tr = toolResultsById.get(tc.id);
+            if (tr) renderedToolIds.add(tc.id);
+            appendToolCard(tc.name, JSON.stringify(tc.arguments), tr ? tr.content : "", tr ? tr.isError : false);
           }
         } else if (m.role === "tool") {
+          if (m.toolCallId && renderedToolIds.has(m.toolCallId)) continue;
           appendToolCard(m.toolName || "tool", "", m.content, m.isError);
         }
       }
@@ -459,7 +481,7 @@
       try {
         const res = await fetch(`/api/sessions/${encodeURIComponent(state.activeId)}/chat`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: authHeaders({ "content-type": "application/json" }),
           body: JSON.stringify({ message: text }),
         });
 
