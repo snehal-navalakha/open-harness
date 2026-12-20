@@ -78,6 +78,11 @@ export async function startWebServer(opts: {
           permissionMode: existing.metadata.permissionMode,
           model: existing.metadata.model,
         },
+        launchConfig: {
+          provider: opts.config.provider,
+          apiKey: opts.config.apiKey,
+          baseUrl: opts.config.baseUrl,
+        },
         provider: providerChanged ? undefined : opts.provider,
         sessionStore: store,
         session: existing,

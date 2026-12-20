@@ -26,6 +26,7 @@ import { SessionStore } from "./session.js";
 export interface AgentOptions {
   workspace: string;
   config: HarnessConfig;
+  launchConfig?: Pick<HarnessConfig, "provider" | "apiKey" | "baseUrl">;
   provider?: LLMProvider;
   sessionStore?: SessionStore;
   session?: SessionState;
@@ -49,11 +50,17 @@ export class CodingAgent {
 
   private readonly listeners = new Set<EventListener>();
   private readonly isSubagent: boolean;
+  private readonly launchConfig: Pick<HarnessConfig, "provider" | "apiKey" | "baseUrl">;
   private running = false;
 
   constructor(opts: AgentOptions) {
     this.workspace = path.resolve(opts.workspace);
     this.config = { ...opts.config };
+    this.launchConfig = opts.launchConfig ?? {
+      provider: opts.config.provider,
+      apiKey: opts.config.apiKey,
+      baseUrl: opts.config.baseUrl,
+    };
     this.provider = opts.provider ?? createProvider(this.config);
     this.sessionStore = opts.sessionStore ?? new SessionStore();
     this.session = opts.session ?? this.sessionStore.create(this.workspace, this.config);
@@ -108,6 +115,9 @@ export class CodingAgent {
     this.config.model = model;
     if (providerName) {
       this.config.provider = providerName;
+      const matchesLaunch = providerName === this.launchConfig.provider;
+      this.config.apiKey = matchesLaunch ? this.launchConfig.apiKey : undefined;
+      this.config.baseUrl = matchesLaunch ? this.launchConfig.baseUrl : undefined;
       this.provider = createProvider(this.config);
     }
     this.session.metadata.model = this.config.model;
