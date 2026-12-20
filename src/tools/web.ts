@@ -1,8 +1,11 @@
 import dns from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 import type { ToolDefinition } from "../types/index.js";
 
 const MAX_REDIRECTS = 5;
+const MAX_RESPONSE_BYTES = 512_000;
 
 function isPrivateIp(ip: string): boolean {
   const family = net.isIP(ip);
@@ -20,8 +23,8 @@ function isPrivateIp(ip: string): boolean {
   if (family === 6) {
     const lower = ip.toLowerCase();
     if (lower === "::1" || lower === "::") return true;
-    if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // ULA fc00::/7
-    if (lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb")) return true; // fe80::/10
+    if (lower.startsWith("fc") || lower.startsWith("fd")) return true;
+    if (lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb")) return true;
     if (lower.startsWith("::ffff:")) {
       return isPrivateIp(lower.slice(7));
     }
@@ -30,7 +33,13 @@ function isPrivateIp(ip: string): boolean {
   return true;
 }
 
-async function validatePublicUrl(rawUrl: string): Promise<URL> {
+interface ValidatedTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+async function validatePublicUrl(rawUrl: string): Promise<ValidatedTarget> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -47,11 +56,12 @@ async function validatePublicUrl(rawUrl: string): Promise<URL> {
     throw new Error(`Blocked private/local host: ${host}`);
   }
 
-  if (net.isIP(host)) {
+  const ipFamily = net.isIP(host);
+  if (ipFamily === 4 || ipFamily === 6) {
     if (isPrivateIp(host)) {
       throw new Error(`Blocked private/local IP: ${host}`);
     }
-    return parsed;
+    return { url: parsed, address: host, family: ipFamily };
   }
 
   const resolved = await dns.lookup(host, { all: true });
@@ -63,7 +73,60 @@ async function validatePublicUrl(rawUrl: string): Promise<URL> {
       throw new Error(`Host ${host} resolved to private IP ${record.address}`);
     }
   }
-  return parsed;
+  const chosen = resolved[0];
+  return {
+    url: parsed,
+    address: chosen.address,
+    family: chosen.family === 6 ? 6 : 4,
+  };
+}
+
+function pinnedRequest(
+  target: ValidatedTarget,
+  signal?: AbortSignal
+): Promise<{ status: number; statusText: string; location?: string; body: string }> {
+  return new Promise((resolve, reject) => {
+    const isHttps = target.url.protocol === "https:";
+    const mod = isHttps ? https : http;
+    const req = mod.request(
+      target.url,
+      {
+        method: "GET",
+        headers: {
+          "user-agent": "open-harness/0.1.0",
+          host: target.url.host,
+        },
+        lookup: (_hostname, _options, cb) => {
+          cb(null, target.address, target.family);
+        },
+        signal,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (chunk: Buffer) => {
+          total += chunk.length;
+          if (total <= MAX_RESPONSE_BYTES) {
+            chunks.push(chunk);
+          }
+        });
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            statusText: res.statusMessage ?? "",
+            location: typeof res.headers.location === "string" ? res.headers.location : undefined,
+            body: Buffer.concat(chunks).toString("utf-8"),
+          });
+        });
+        res.on("error", reject);
+      }
+    );
+    req.setTimeout(15_000, () => {
+      req.destroy(new Error("Request timed out"));
+    });
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 export function createWebTools(): ToolDefinition[] {
@@ -81,33 +144,26 @@ export function createWebTools(): ToolDefinition[] {
     execute: async (args, ctx) => {
       const rawUrl = String(args.url ?? "").trim();
       try {
-        let currentUrl = await validatePublicUrl(rawUrl);
-        let res: Response | null = null;
+        let target = await validatePublicUrl(rawUrl);
+        let res: { status: number; statusText: string; location?: string; body: string } | null = null;
 
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-          res = await fetch(currentUrl.toString(), {
-            headers: { "user-agent": "open-harness/0.1.0" },
-            redirect: "manual",
-            signal: ctx.signal,
-          });
-          if (res.status >= 300 && res.status < 400) {
-            const loc = res.headers.get("location");
-            if (!loc) break;
+          res = await pinnedRequest(target, ctx.signal);
+          if (res.status >= 300 && res.status < 400 && res.location) {
             if (hop === MAX_REDIRECTS) {
               return { output: `Too many redirects (>${MAX_REDIRECTS}).`, isError: true };
             }
-            const nextRaw = new URL(loc, currentUrl).toString();
-            currentUrl = await validatePublicUrl(nextRaw);
+            const nextRaw = new URL(res.location, target.url).toString();
+            target = await validatePublicUrl(nextRaw);
             continue;
           }
           break;
         }
 
-        if (!res || !res.ok) {
+        if (!res || res.status < 200 || res.status >= 300) {
           return { output: `HTTP ${res?.status ?? 0} ${res?.statusText ?? "request failed"}`, isError: true };
         }
-        const text = await res.text();
-        const cleaned = text
+        const cleaned = res.body
           .replace(/<script[\s\S]*?<\/script>/gi, " ")
           .replace(/<style[\s\S]*?<\/style>/gi, " ")
           .replace(/<[^>]+>/g, " ")
