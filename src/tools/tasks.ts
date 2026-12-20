@@ -30,10 +30,11 @@ export function createTaskTools(): ToolDefinition[] {
       if (!Array.isArray(raw)) {
         return { output: "tasks must be an array.", isError: true };
       }
+      const VALID_STATUSES = new Set<TaskItem["status"]>(["pending", "in_progress", "completed", "blocked"]);
       const normalized: TaskItem[] = raw.map((t, i) => ({
         id: String(t.id ?? `t${i + 1}`),
         title: String(t.title ?? "Untitled task"),
-        status: (t.status as TaskItem["status"]) || "pending",
+        status: VALID_STATUSES.has(t.status as TaskItem["status"]) ? (t.status as TaskItem["status"]) : "pending",
         notes: t.notes ? String(t.notes) : undefined,
         updatedAt: Date.now(),
       }));

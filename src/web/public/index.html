@@ -548,7 +548,10 @@
       } else if (state.activeTab === "tasks") {
         const tasks = state.activeSession?.tasks || [];
         el.innerHTML = tasks.length
-          ? tasks.map((t) => `<div class="task-card"><span>${escapeHtml(t.title)}</span><span class="status-pill ${t.status}">${t.status}</span></div>`).join("")
+          ? tasks.map((t) => {
+              const safeStatus = escapeHtml(t.status || "pending");
+              return `<div class="task-card"><span>${escapeHtml(t.title)}</span><span class="status-pill ${safeStatus}">${safeStatus}</span></div>`;
+            }).join("")
           : "<div style='color:var(--muted);font-family:var(--sans)'>No tasks in this session yet.</div>";
       } else if (state.activeTab === "terminal") {
         el.innerHTML = `
@@ -565,7 +568,7 @@
           const res = await api("/api/terminal", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ command: cmd }),
+            body: JSON.stringify({ command: cmd, sessionId: state.activeId }),
           });
           const out = res.error ? `[blocked] ${res.error}` : `${res.stdout || ""}${res.stderr ? "\n" + res.stderr : ""}\n[exit=${res.exitCode}]`;
           state.termHistory.push(`$ ${cmd}\n${out}`);

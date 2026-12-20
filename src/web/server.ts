@@ -21,52 +21,93 @@ export async function startWebServer(opts: {
   workspace: string;
   config: HarnessConfig;
   port?: number;
+  host?: string;
+  authToken?: string;
   sessionStore?: SessionStore;
   provider?: LLMProvider;
 }): Promise<WebServerHandle> {
-  const workspace = path.resolve(opts.workspace);
+  const workspace = fs.existsSync(opts.workspace)
+    ? fs.realpathSync(opts.workspace)
+    : path.resolve(opts.workspace);
+  const host = opts.host || process.env.OPEN_HARNESS_WEB_HOST || "127.0.0.1";
+  const authToken = opts.authToken || process.env.OPEN_HARNESS_WEB_TOKEN || "";
   const store = opts.sessionStore ?? new SessionStore();
   const agents = new Map<string, CodingAgent>();
 
-  function getOrCreateAgent(sessionId?: string): CodingAgent {
+  function isWorkspaceSession(sessionWorkspace: string): boolean {
+    const normalized = fs.existsSync(sessionWorkspace)
+      ? fs.realpathSync(sessionWorkspace)
+      : path.resolve(sessionWorkspace);
+    return normalized === workspace;
+  }
+
+  function listWorkspaceSessions() {
+    return store.list().filter((s) => isWorkspaceSession(s.workspace));
+  }
+
+  function getOrCreateAgent(sessionId?: string): CodingAgent | null {
     if (sessionId && agents.has(sessionId)) {
       return agents.get(sessionId)!;
     }
-    const existing = sessionId ? store.load(sessionId) ?? undefined : undefined;
+    if (sessionId) {
+      const existing = store.load(sessionId);
+      if (!existing || !isWorkspaceSession(existing.metadata.workspace)) {
+        return null;
+      }
+      const agent = new CodingAgent({
+        workspace,
+        config: {
+          ...opts.config,
+          permissionMode: existing.metadata.permissionMode,
+          model: existing.metadata.model,
+        },
+        provider: opts.provider,
+        sessionStore: store,
+        session: existing,
+      });
+      agents.set(agent.session.metadata.id, agent);
+      return agent;
+    }
     const agent = new CodingAgent({
       workspace,
       config: opts.config,
       provider: opts.provider,
       sessionStore: store,
-      session: existing,
     });
     agents.set(agent.session.metadata.id, agent);
     return agent;
   }
 
-  // Ensure at least one session exists
-  const existingList = store.list();
-  if (existingList.length === 0) {
+  // Ensure at least one session exists for this workspace
+  if (listWorkspaceSessions().length === 0) {
     getOrCreateAgent();
   }
 
   const publicHtmlPath = path.join(__dirname, "public", "index.html");
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-    const pathname = url.pathname;
-
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
     try {
+      let url: URL;
+      try {
+        url = new URL(req.url || "/", "http://localhost");
+      } catch {
+        return sendJson(res, 400, { error: "Invalid request URL" });
+      }
+      const pathname = url.pathname;
+
+      if (req.method === "GET" && pathname === "/favicon.ico") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (authToken && pathname.startsWith("/api/")) {
+        const authHeader = req.headers.authorization || "";
+        if (authHeader !== `Bearer ${authToken}`) {
+          return sendJson(res, 401, { error: "Unauthorized" });
+        }
+      }
+
       if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
         const html = fs.existsSync(publicHtmlPath)
           ? fs.readFileSync(publicHtmlPath, "utf-8")
@@ -87,7 +128,7 @@ export async function startWebServer(opts: {
       }
 
       if (req.method === "GET" && pathname === "/api/sessions") {
-        return sendJson(res, 200, { sessions: store.list() });
+        return sendJson(res, 200, { sessions: listWorkspaceSessions() });
       }
 
       if (req.method === "POST" && pathname === "/api/sessions") {
@@ -114,11 +155,15 @@ export async function startWebServer(opts: {
       if (sessionMatch) {
         const id = decodeURIComponent(sessionMatch[1]);
         if (req.method === "GET") {
-          const loaded = agents.get(id)?.session ?? store.load(id);
-          if (!loaded) return sendJson(res, 404, { error: "Session not found" });
-          return sendJson(res, 200, { session: loaded });
+          const agent = getOrCreateAgent(id);
+          if (!agent) return sendJson(res, 404, { error: "Session not found" });
+          return sendJson(res, 200, { session: agent.session });
         }
         if (req.method === "DELETE") {
+          const existing = store.load(id);
+          if (!existing || !isWorkspaceSession(existing.metadata.workspace)) {
+            return sendJson(res, 404, { error: "Session not found" });
+          }
           agents.get(id)?.dispose();
           agents.delete(id);
           store.delete(id);
@@ -131,6 +176,7 @@ export async function startWebServer(opts: {
         const id = decodeURIComponent(settingsMatch[1]);
         const body = await readBody(req);
         const agent = getOrCreateAgent(id);
+        if (!agent) return sendJson(res, 404, { error: "Session not found" });
         if (typeof body.permissionMode === "string") {
           agent.setPermissionMode(body.permissionMode as PermissionMode);
         }
@@ -148,6 +194,7 @@ export async function startWebServer(opts: {
         const id = decodeURIComponent(rewindMatch[1]);
         const body = await readBody(req);
         const agent = getOrCreateAgent(id);
+        if (!agent) return sendJson(res, 404, { error: "Session not found" });
         const result = agent.rewind(typeof body.checkpointId === "string" ? body.checkpointId : undefined);
         return sendJson(res, 200, { result, checkpoints: agent.checkpoints.list() });
       }
@@ -160,6 +207,10 @@ export async function startWebServer(opts: {
         if (!message) return sendJson(res, 400, { error: "message is required" });
 
         const agent = getOrCreateAgent(id);
+        if (!agent) return sendJson(res, 404, { error: "Session not found" });
+        if (agent.isBusy()) {
+          return sendJson(res, 409, { error: "A run is already in progress for this session." });
+        }
 
         res.writeHead(200, {
           "content-type": "text/event-stream",
@@ -203,21 +254,28 @@ export async function startWebServer(opts: {
       if (req.method === "GET" && pathname === "/api/file") {
         const rel = url.searchParams.get("path") || "";
         const abs = path.resolve(workspace, rel);
-        if (path.relative(workspace, abs).startsWith("..")) {
+        const lexicalRel = path.relative(workspace, abs);
+        if (lexicalRel.startsWith("..") || path.isAbsolute(lexicalRel)) {
           return sendJson(res, 403, { error: "Access denied" });
         }
         if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
           return sendJson(res, 404, { error: "File not found" });
         }
-        const content = fs.readFileSync(abs, "utf-8");
+        const realAbs = fs.realpathSync(abs);
+        const realRel = path.relative(workspace, realAbs);
+        if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+          return sendJson(res, 403, { error: "Access denied: symlink escapes workspace" });
+        }
+        const content = fs.readFileSync(realAbs, "utf-8");
         return sendJson(res, 200, { path: rel, content: content.slice(0, 200_000) });
       }
 
       if (req.method === "GET" && pathname === "/api/diff") {
-        const agent = getOrCreateAgent(store.list()[0]?.id);
+        const defaultId = listWorkspaceSessions()[0]?.id;
+        const agent = getOrCreateAgent(defaultId) ?? getOrCreateAgent()!;
         const [statusRes, diffRes] = await Promise.all([
-          agent.shell.execute("git status -sb"),
-          agent.shell.execute("git diff"),
+          agent.shell.executeArgs("git", ["status", "-sb"]),
+          agent.shell.executeArgs("git", ["diff"]),
         ]);
         return sendJson(res, 200, {
           status: statusRes.stdout || statusRes.stderr,
@@ -229,7 +287,11 @@ export async function startWebServer(opts: {
         const body = await readBody(req);
         const command = String(body.command ?? "").trim();
         if (!command) return sendJson(res, 400, { error: "command is required" });
-        const agent = getOrCreateAgent(store.list()[0]?.id);
+        const requestedSessionId = typeof body.sessionId === "string" ? body.sessionId : undefined;
+        const agent = requestedSessionId
+          ? getOrCreateAgent(requestedSessionId)
+          : getOrCreateAgent(listWorkspaceSessions()[0]?.id);
+        if (!agent) return sendJson(res, 404, { error: "Session not found" });
         const decision = await agent.permissions.check("bash", "shell", { command });
         if (!decision.allowed) {
           return sendJson(res, 403, { error: decision.reason || "Command blocked by policy" });
@@ -245,7 +307,7 @@ export async function startWebServer(opts: {
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(opts.port ?? 4321, "0.0.0.0", () => resolve());
+    server.listen(opts.port ?? 4321, host, () => resolve());
   });
 
   const addr = server.address();
