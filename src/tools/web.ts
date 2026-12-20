@@ -2,6 +2,7 @@ import dns from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import zlib from "node:zlib";
 import type { ToolDefinition } from "../types/index.js";
 
 const MAX_REDIRECTS = 5;
@@ -94,10 +95,17 @@ function pinnedRequest(
         method: "GET",
         headers: {
           "user-agent": "open-harness/0.1.0",
+          "accept-encoding": "gzip, deflate, br",
           host: target.url.host,
         },
-        lookup: (_hostname, _options, cb) => {
-          cb(null, target.address, target.family);
+        lookup: (_hostname, options, cb) => {
+          if (options && (options as { all?: boolean }).all) {
+            (cb as unknown as (err: null, addresses: Array<{ address: string; family: number }>) => void)(null, [
+              { address: target.address, family: target.family },
+            ]);
+          } else {
+            cb(null, target.address, target.family);
+          }
         },
         signal,
       },
@@ -111,11 +119,20 @@ function pinnedRequest(
           }
         });
         res.on("end", () => {
+          let buf = Buffer.concat(chunks);
+          const enc = String(res.headers["content-encoding"] || "").toLowerCase();
+          try {
+            if (enc.includes("gzip")) buf = zlib.gunzipSync(buf);
+            else if (enc.includes("br")) buf = zlib.brotliDecompressSync(buf);
+            else if (enc.includes("deflate")) buf = zlib.inflateSync(buf);
+          } catch {
+            // Fall back to raw bytes if server sent malformed encoding header
+          }
           resolve({
             status: res.statusCode ?? 0,
             statusText: res.statusMessage ?? "",
             location: typeof res.headers.location === "string" ? res.headers.location : undefined,
-            body: Buffer.concat(chunks).toString("utf-8"),
+            body: buf.toString("utf-8"),
           });
         });
         res.on("error", reject);
