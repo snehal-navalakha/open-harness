@@ -95,7 +95,7 @@ function pinnedRequest(
         method: "GET",
         headers: {
           "user-agent": "open-harness/0.1.0",
-          "accept-encoding": "gzip, deflate, br",
+          "accept-encoding": "identity",
           host: target.url.host,
         },
         lookup: (_hostname, options, cb) => {
@@ -110,32 +110,61 @@ function pinnedRequest(
         signal,
       },
       (res) => {
+        const enc = String(res.headers["content-encoding"] || "").toLowerCase();
+        let stream: NodeJS.ReadableStream = res;
+        let decompressor: zlib.Gunzip | zlib.BrotliDecompress | zlib.Inflate | undefined;
+        if (enc.includes("gzip")) {
+          decompressor = zlib.createGunzip();
+          stream = res.pipe(decompressor);
+        } else if (enc.includes("br")) {
+          decompressor = zlib.createBrotliDecompress();
+          stream = res.pipe(decompressor);
+        } else if (enc.includes("deflate")) {
+          decompressor = zlib.createInflate();
+          stream = res.pipe(decompressor);
+        }
+
         const chunks: Buffer[] = [];
         let total = 0;
-        res.on("data", (chunk: Buffer) => {
-          total += chunk.length;
-          if (total <= MAX_RESPONSE_BYTES) {
-            chunks.push(chunk);
-          }
-        });
-        res.on("end", () => {
-          let buf = Buffer.concat(chunks);
-          const enc = String(res.headers["content-encoding"] || "").toLowerCase();
-          try {
-            if (enc.includes("gzip")) buf = zlib.gunzipSync(buf);
-            else if (enc.includes("br")) buf = zlib.brotliDecompressSync(buf);
-            else if (enc.includes("deflate")) buf = zlib.inflateSync(buf);
-          } catch {
-            // Fall back to raw bytes if server sent malformed encoding header
-          }
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
           resolve({
             status: res.statusCode ?? 0,
             statusText: res.statusMessage ?? "",
             location: typeof res.headers.location === "string" ? res.headers.location : undefined,
-            body: buf.toString("utf-8"),
+            body: Buffer.concat(chunks).toString("utf-8"),
           });
+        };
+
+        stream.on("data", (chunk: Buffer) => {
+          if (settled) return;
+          const remaining = MAX_RESPONSE_BYTES - total;
+          if (chunk.length >= remaining) {
+            chunks.push(chunk.subarray(0, remaining));
+            total = MAX_RESPONSE_BYTES;
+            decompressor?.destroy();
+            res.destroy();
+            finish();
+            return;
+          }
+          chunks.push(chunk);
+          total += chunk.length;
         });
-        res.on("error", reject);
+        stream.on("end", finish);
+        stream.on("error", (err) => {
+          if (settled) return;
+          settled = true;
+          res.destroy();
+          reject(err);
+        });
+        res.on("error", (err) => {
+          if (settled) return;
+          settled = true;
+          decompressor?.destroy();
+          reject(err);
+        });
       }
     );
     req.setTimeout(15_000, () => {
