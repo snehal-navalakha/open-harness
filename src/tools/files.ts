@@ -9,7 +9,29 @@ function resolveSafePath(workspace: string, filePath: string): string {
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error(`Path escapes workspace: ${filePath}`);
   }
-  // Check symlink target on existing path or nearest existing ancestor
+  // Reject dangling or external symlinks on the target path itself
+  try {
+    const lstat = fs.lstatSync(abs);
+    if (lstat.isSymbolicLink()) {
+      const linkTarget = path.resolve(path.dirname(abs), fs.readlinkSync(abs));
+      const targetRel = path.relative(realRoot, linkTarget);
+      if (targetRel.startsWith("..") || path.isAbsolute(targetRel)) {
+        throw new Error(`Symlink escapes workspace: ${filePath}`);
+      }
+      if (fs.existsSync(abs)) {
+        const realTarget = fs.realpathSync(abs);
+        const realTargetRel = path.relative(realRoot, realTarget);
+        if (realTargetRel.startsWith("..") || path.isAbsolute(realTargetRel)) {
+          throw new Error(`Symlink escapes workspace: ${filePath}`);
+        }
+      }
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw err;
+    }
+  }
+  // Check nearest existing ancestor for symlinks escaping workspace
   let probe = abs;
   while (!fs.existsSync(probe)) {
     const parent = path.dirname(probe);

@@ -9,7 +9,7 @@ export class CheckpointManager {
   private activeCheckpoint: CheckpointEntry | null = null;
 
   constructor(workspace: string, initial: CheckpointEntry[] = []) {
-    this.workspace = path.resolve(workspace);
+    this.workspace = fs.existsSync(workspace) ? fs.realpathSync(workspace) : path.resolve(workspace);
     this.checkpoints = [...initial];
   }
 
@@ -29,7 +29,8 @@ export class CheckpointManager {
       this.beginTurn("manual-edit");
     }
     const abs = path.resolve(this.workspace, filePath);
-    const rel = path.relative(this.workspace, abs);
+    const canonicalAbs = fs.existsSync(abs) ? fs.realpathSync(abs) : abs;
+    const rel = path.relative(this.workspace, canonicalAbs);
     if (rel.startsWith("..")) return;
     if (Object.prototype.hasOwnProperty.call(this.activeCheckpoint!.files, rel)) {
       return; // Already captured original state for this turn
