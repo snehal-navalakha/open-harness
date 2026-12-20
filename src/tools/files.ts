@@ -9,19 +9,29 @@ function resolveSafePath(workspace: string, filePath: string): string {
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error(`Path escapes workspace: ${filePath}`);
   }
-  // Reject dangling or external symlinks on the target path itself
+  // Reject symlinks (existing or dangling) whose resolved target escapes workspace
   try {
     const lstat = fs.lstatSync(abs);
     if (lstat.isSymbolicLink()) {
-      const linkTarget = path.resolve(path.dirname(abs), fs.readlinkSync(abs));
-      const targetRel = path.relative(realRoot, linkTarget);
-      if (targetRel.startsWith("..") || path.isAbsolute(targetRel)) {
-        throw new Error(`Symlink escapes workspace: ${filePath}`);
-      }
       if (fs.existsSync(abs)) {
         const realTarget = fs.realpathSync(abs);
         const realTargetRel = path.relative(realRoot, realTarget);
         if (realTargetRel.startsWith("..") || path.isAbsolute(realTargetRel)) {
+          throw new Error(`Symlink escapes workspace: ${filePath}`);
+        }
+      } else {
+        const linkTarget = path.resolve(path.dirname(abs), fs.readlinkSync(abs));
+        let linkProbe = linkTarget;
+        while (!fs.existsSync(linkProbe)) {
+          const parent = path.dirname(linkProbe);
+          if (parent === linkProbe) break;
+          linkProbe = parent;
+        }
+        const canonicalTarget = fs.existsSync(linkProbe)
+          ? path.join(fs.realpathSync(linkProbe), path.relative(linkProbe, linkTarget))
+          : linkTarget;
+        const targetRel = path.relative(realRoot, canonicalTarget);
+        if (targetRel.startsWith("..") || path.isAbsolute(targetRel)) {
           throw new Error(`Symlink escapes workspace: ${filePath}`);
         }
       }

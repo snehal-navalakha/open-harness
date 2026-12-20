@@ -29,7 +29,15 @@ export class CheckpointManager {
       this.beginTurn("manual-edit");
     }
     const abs = path.resolve(this.workspace, filePath);
-    const canonicalAbs = fs.existsSync(abs) ? fs.realpathSync(abs) : abs;
+    let probe = abs;
+    while (!fs.existsSync(probe)) {
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      probe = parent;
+    }
+    const canonicalAbs = fs.existsSync(probe)
+      ? path.join(fs.realpathSync(probe), path.relative(probe, abs))
+      : abs;
     const rel = path.relative(this.workspace, canonicalAbs);
     if (rel.startsWith("..")) return;
     if (Object.prototype.hasOwnProperty.call(this.activeCheckpoint!.files, rel)) {
