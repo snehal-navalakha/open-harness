@@ -113,7 +113,7 @@ function pinnedRequest(
         const status = res.statusCode ?? 0;
         const location = typeof res.headers.location === "string" ? res.headers.location : undefined;
         if (status >= 300 && status < 400 && location) {
-          res.resume();
+          res.destroy();
           resolve({
             status,
             statusText: res.statusMessage ?? "",
