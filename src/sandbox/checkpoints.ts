@@ -36,7 +36,7 @@ export class CheckpointManager {
     }
 
     if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-      this.activeCheckpoint!.files[rel] = fs.readFileSync(abs, "utf-8");
+      this.activeCheckpoint!.files[rel] = `base64:${fs.readFileSync(abs).toString("base64")}`;
     } else {
       this.activeCheckpoint!.files[rel] = null;
     }
@@ -84,7 +84,11 @@ export class CheckpointManager {
           }
         } else {
           fs.mkdirSync(path.dirname(abs), { recursive: true });
-          fs.writeFileSync(abs, originalContent, "utf-8");
+          if (originalContent.startsWith("base64:")) {
+            fs.writeFileSync(abs, Buffer.from(originalContent.slice(7), "base64"));
+          } else {
+            fs.writeFileSync(abs, originalContent, "utf-8");
+          }
           restored.push(rel);
         }
       }

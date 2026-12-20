@@ -3,10 +3,25 @@ import path from "node:path";
 import type { ToolDefinition } from "../types/index.js";
 
 function resolveSafePath(workspace: string, filePath: string): string {
-  const abs = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(workspace, filePath);
-  const rel = path.relative(path.resolve(workspace), abs);
+  const realRoot = fs.existsSync(workspace) ? fs.realpathSync(workspace) : path.resolve(workspace);
+  const abs = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(realRoot, filePath);
+  const rel = path.relative(realRoot, abs);
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     throw new Error(`Path escapes workspace: ${filePath}`);
+  }
+  // Check symlink target on existing path or nearest existing ancestor
+  let probe = abs;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  if (fs.existsSync(probe)) {
+    const realProbe = fs.realpathSync(probe);
+    const realRel = path.relative(realRoot, realProbe);
+    if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+      throw new Error(`Symlink escapes workspace: ${filePath}`);
+    }
   }
   return abs;
 }
@@ -124,7 +139,7 @@ export function createFileTools(): ToolDefinition[] {
         }
 
         await ctx.recordFileBeforeWrite(abs);
-        const updated = replaceAll ? original.split(oldStr).join(newStr) : original.replace(oldStr, newStr);
+        const updated = replaceAll ? original.split(oldStr).join(newStr) : original.replace(oldStr, () => newStr);
         fs.writeFileSync(abs, updated, "utf-8");
 
         return {
@@ -181,7 +196,7 @@ export function createFileTools(): ToolDefinition[] {
           if (count > 1) {
             return { output: `Edit #${i + 1} failed: old_string matched ${count} times (must be unique).`, isError: true };
           }
-          content = content.replace(old_string, new_string);
+          content = content.replace(old_string, () => new_string);
         }
 
         await ctx.recordFileBeforeWrite(abs);

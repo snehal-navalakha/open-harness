@@ -48,7 +48,7 @@ export function compactMessages(
   const recent = messages.slice(messages.length - keepRecent);
 
   // Ensure recent does not start with an orphaned tool result
-  while (recent.length > 1 && recent[0].role === "tool") {
+  while (recent.length > 0 && recent[0].role === "tool") {
     older.push(recent.shift()!);
   }
 

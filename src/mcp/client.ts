@@ -56,6 +56,13 @@ export class MCPClient {
       }
     });
 
+    this.proc.on("error", (err) => {
+      for (const [, req] of this.pending) {
+        req.reject(new Error(`MCP server ${this.serverName} spawn error: ${err.message}`));
+      }
+      this.pending.clear();
+    });
+
     this.proc.on("exit", () => {
       for (const [, req] of this.pending) {
         req.reject(new Error(`MCP server ${this.serverName} exited unexpectedly.`));
