@@ -637,6 +637,7 @@
       else {
         await selectSession(state.activeId);
         await loadFiles();
+        if (state.activeTab === "diff") await loadDiff();
         renderTab();
       }
     };
