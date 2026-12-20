@@ -7,7 +7,7 @@ export function createGitTools(): ToolDefinition[] {
     category: "read",
     parameters: { type: "object", properties: {} },
     execute: async (_args, ctx) => {
-      const res = await ctx.executeShell("git status -sb");
+      const res = await ctx.executeArgs("git", ["status", "-sb"]);
       return { output: (res.stdout || res.stderr).trim(), isError: res.exitCode !== 0 };
     },
   };
@@ -24,9 +24,10 @@ export function createGitTools(): ToolDefinition[] {
       },
     },
     execute: async (args, ctx) => {
-      const staged = args.staged ? "--cached " : "";
-      const target = args.path ? `-- ${JSON.stringify(String(args.path))}` : "";
-      const res = await ctx.executeShell(`git diff ${staged}${target}`.trim());
+      const argv = ["diff"];
+      if (args.staged) argv.push("--cached");
+      if (args.path) argv.push("--", String(args.path));
+      const res = await ctx.executeArgs("git", argv);
       return { output: (res.stdout || "(no diff)").trim(), isError: res.exitCode !== 0 };
     },
   };
@@ -43,7 +44,7 @@ export function createGitTools(): ToolDefinition[] {
     },
     execute: async (args, ctx) => {
       const limit = Math.max(1, Math.min(50, Number(args.limit ?? 10)));
-      const res = await ctx.executeShell(`git log -n ${limit} --oneline --decorate`);
+      const res = await ctx.executeArgs("git", ["log", "-n", String(limit), "--oneline", "--decorate"]);
       return { output: (res.stdout || res.stderr).trim(), isError: res.exitCode !== 0 };
     },
   };
@@ -65,15 +66,15 @@ export function createGitTools(): ToolDefinition[] {
       required: ["message"],
     },
     execute: async (args, ctx) => {
-      const files = Array.isArray(args.files) && args.files.length > 0
-        ? args.files.map((f) => JSON.stringify(String(f))).join(" ")
-        : "-A";
-      const addRes = await ctx.executeShell(`git add ${files}`);
+      const addArgv =
+        Array.isArray(args.files) && args.files.length > 0
+          ? ["add", "--", ...args.files.map((f) => String(f))]
+          : ["add", "-A"];
+      const addRes = await ctx.executeArgs("git", addArgv);
       if (addRes.exitCode !== 0) {
         return { output: addRes.stderr || addRes.stdout, isError: true };
       }
-      const msg = JSON.stringify(String(args.message));
-      const commitRes = await ctx.executeShell(`git commit -m ${msg}`);
+      const commitRes = await ctx.executeArgs("git", ["commit", "-m", String(args.message)]);
       return {
         output: (commitRes.stdout || commitRes.stderr).trim(),
         isError: commitRes.exitCode !== 0,

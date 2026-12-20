@@ -29,6 +29,7 @@ describe("built-in tools", () => {
       },
       spawnSubagent: async () => "subagent ok",
       executeShell: (cmd, opts) => shell.execute(cmd, opts),
+      executeArgs: (bin, args, opts) => shell.executeArgs(bin, args, opts),
       getBackgroundOutput: (id) => shell.getBackgroundOutput(id),
       killBackground: (id) => shell.killBackground(id),
     };

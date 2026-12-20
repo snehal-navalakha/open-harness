@@ -46,6 +46,7 @@ export class ShellExecutor {
         cwd: spawnCwd,
         env: { ...process.env, TERM: "dumb" },
         stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
       });
 
       const entry: BackgroundProcess = {
@@ -80,11 +81,52 @@ export class ShellExecutor {
       return { stdout: `Started background process ${id}: ${command}`, stderr: "", exitCode: 0, backgroundId: id };
     }
 
+    return this.runProcess(bin, args, spawnCwd, timeoutMs);
+  }
+
+  async executeArgs(
+    program: string,
+    argv: string[],
+    opts: { cwd?: string; timeoutMs?: number } = {}
+  ): Promise<ExecResult> {
+    const cwd = opts.cwd ? path.resolve(this.workspace, opts.cwd) : this.workspace;
+    const timeoutMs = opts.timeoutMs ?? 60_000;
+    if (this.sandboxMode === "docker") {
+      const rel = path.relative(this.workspace, cwd).replace(/\\/g, "/");
+      const containerWorkdir = rel && !rel.startsWith("..") ? `/workspace/${rel}` : "/workspace";
+      return this.runProcess(
+        "docker",
+        [
+          "run",
+          "--rm",
+          "--network",
+          "none",
+          "--memory",
+          "2g",
+          "--cpus",
+          "2",
+          "-v",
+          `${this.workspace}:/workspace`,
+          "-w",
+          containerWorkdir,
+          this.dockerImage,
+          program,
+          ...argv,
+        ],
+        this.workspace,
+        timeoutMs
+      );
+    }
+    return this.runProcess(program, argv, cwd, timeoutMs);
+  }
+
+  private runProcess(bin: string, args: string[], spawnCwd: string, timeoutMs: number): Promise<ExecResult> {
     return new Promise<ExecResult>((resolve) => {
       const child = spawn(bin, args, {
         cwd: spawnCwd,
         env: { ...process.env, TERM: "dumb" },
         stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
       });
 
       let stdout = "";
@@ -94,8 +136,8 @@ export class ShellExecutor {
       const timer = setTimeout(() => {
         if (!finished) {
           finished = true;
-          child.kill("SIGTERM");
-          setTimeout(() => child.kill("SIGKILL"), 2000).unref();
+          this.killProcessTree(child, "SIGTERM");
+          setTimeout(() => this.killProcessTree(child, "SIGKILL"), 2000).unref();
           resolve({
             stdout,
             stderr: `${stderr}\n[Command timed out after ${timeoutMs}ms]`.trim(),
@@ -131,6 +173,22 @@ export class ShellExecutor {
     });
   }
 
+  private killProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
+    try {
+      if (process.platform !== "win32" && child.pid) {
+        process.kill(-child.pid, signal);
+      } else {
+        child.kill(signal);
+      }
+    } catch {
+      try {
+        child.kill(signal);
+      } catch {
+        // already exited
+      }
+    }
+  }
+
   getBackgroundOutput(id: string): { output: string; running: boolean; exitCode: number | null } {
     const entry = this.bgProcesses.get(id);
     if (!entry) {
@@ -143,7 +201,8 @@ export class ShellExecutor {
     const entry = this.bgProcesses.get(id);
     if (!entry) return false;
     if (entry.running) {
-      entry.child.kill("SIGTERM");
+      this.killProcessTree(entry.child, "SIGTERM");
+      setTimeout(() => this.killProcessTree(entry.child, "SIGKILL"), 2000).unref();
       entry.running = false;
     }
     this.bgProcesses.delete(id);

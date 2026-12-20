@@ -173,6 +173,7 @@ export interface ToolContext {
   setTasks: (tasks: TaskItem[]) => void;
   spawnSubagent: (prompt: string, maxTurns?: number) => Promise<string>;
   executeShell: (command: string, opts?: { cwd?: string; timeoutMs?: number; background?: boolean }) => Promise<{ stdout: string; stderr: string; exitCode: number; backgroundId?: string }>;
+  executeArgs: (bin: string, args: string[], opts?: { cwd?: string; timeoutMs?: number }) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
   getBackgroundOutput: (id: string) => { output: string; running: boolean; exitCode: number | null };
   killBackground: (id: string) => boolean;
 }

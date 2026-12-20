@@ -326,6 +326,7 @@ export class CodingAgent {
       },
       spawnSubagent: (prompt, maxTurns) => this.runSubagent(prompt, maxTurns, signal),
       executeShell: (cmd, opts) => this.shell.execute(cmd, opts),
+      executeArgs: (bin, args, opts) => this.shell.executeArgs(bin, args, opts),
       getBackgroundOutput: (id) => this.shell.getBackgroundOutput(id),
       killBackground: (id) => this.shell.killBackground(id),
     };
