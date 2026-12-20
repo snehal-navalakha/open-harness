@@ -53,6 +53,10 @@ export class PermissionGuard {
     this.approvalHandler = handler;
   }
 
+  getApprovalHandler(): ApprovalHandler | undefined {
+    return this.approvalHandler;
+  }
+
   async check(toolName: string, category: ToolCategory, args: Record<string, unknown>): Promise<PermissionDecision> {
     if (category === "shell" && typeof args.command === "string") {
       const cmd = args.command.trim();
@@ -84,7 +88,14 @@ export class PermissionGuard {
 
     if (category === "shell" && typeof args.command === "string") {
       const cmd = args.command.trim();
-      if (this.allowCommands.some((prefix) => prefix && cmd.startsWith(prefix))) {
+      const hasShellChaining = /[;&|`$<>()\r\n]/.test(cmd);
+      if (
+        !hasShellChaining &&
+        this.allowCommands.some((prefix) => {
+          const p = prefix.trim();
+          return Boolean(p) && (cmd === p || cmd.startsWith(`${p} `));
+        })
+      ) {
         return { allowed: true };
       }
     }

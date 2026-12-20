@@ -22,7 +22,7 @@ export function createMemoryTools(): ToolDefinition[] {
   const memoryWrite: ToolDefinition = {
     name: "memory_write",
     description: "Append or replace durable project notes (architecture gotchas, test commands, conventions) in .open-harness/memory.md.",
-    category: "meta",
+    category: "write",
     parameters: {
       type: "object",
       properties: {

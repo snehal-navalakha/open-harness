@@ -31,6 +31,7 @@ export interface AgentOptions {
   session?: SessionState;
   toolRegistry?: ToolRegistry;
   approvalHandler?: ApprovalHandler;
+  checkpoints?: CheckpointManager;
   isSubagent?: boolean;
 }
 
@@ -48,6 +49,7 @@ export class CodingAgent {
 
   private readonly listeners = new Set<EventListener>();
   private readonly isSubagent: boolean;
+  private running = false;
 
   constructor(opts: AgentOptions) {
     this.workspace = path.resolve(opts.workspace);
@@ -58,7 +60,7 @@ export class CodingAgent {
     this.isSubagent = Boolean(opts.isSubagent);
     this.tools = opts.toolRegistry ?? createDefaultToolRegistry({ includeSubagent: !this.isSubagent });
     this.permissions = new PermissionGuard(this.config, opts.approvalHandler);
-    this.checkpoints = new CheckpointManager(this.workspace, this.session.checkpoints);
+    this.checkpoints = opts.checkpoints ?? new CheckpointManager(this.workspace, this.session.checkpoints);
     this.shell = new ShellExecutor({
       workspace: this.workspace,
       sandboxMode: this.config.sandboxMode,
@@ -129,9 +131,17 @@ export class CodingAgent {
     return { restored: res.restored, deleted: res.deleted, checkpointId: res.checkpoint.id };
   }
 
+  isBusy(): boolean {
+    return this.running;
+  }
+
   async run(userInput: string, opts: { signal?: AbortSignal; maxTurns?: number } = {}): Promise<string> {
     const trimmed = userInput.trim();
     if (!trimmed) return "";
+    if (this.running) {
+      throw new Error("A run is already in progress for this session.");
+    }
+    this.running = true;
 
     if (this.session.messages.length === 0 && this.session.metadata.title === "New session") {
       this.session.metadata.title = trimmed.slice(0, 64);
@@ -144,7 +154,9 @@ export class CodingAgent {
       timestamp: Date.now(),
     });
 
-    this.checkpoints.beginTurn(trimmed);
+    if (!this.isSubagent) {
+      this.checkpoints.beginTurn(trimmed);
+    }
     const maxTurns = opts.maxTurns ?? this.config.maxIterations;
     const recentSignatures: string[] = [];
     let finalResponse = "";
@@ -264,12 +276,15 @@ export class CodingAgent {
       this.emit({ type: "error", message: msg });
       throw err;
     } finally {
-      const checkpoint = this.checkpoints.commitTurn();
-      if (checkpoint) {
-        this.session.checkpoints = this.checkpoints.list();
-        this.emit({ type: "checkpoint_created", checkpoint });
+      this.running = false;
+      if (!this.isSubagent) {
+        const checkpoint = this.checkpoints.commitTurn();
+        if (checkpoint) {
+          this.session.checkpoints = this.checkpoints.list();
+          this.emit({ type: "checkpoint_created", checkpoint });
+        }
+        this.persist();
       }
-      this.persist();
     }
 
     this.emit({ type: "turn_end", response: finalResponse, usage: { ...this.session.metadata.usage } });
@@ -351,6 +366,8 @@ export class CodingAgent {
       config: { ...this.config, maxIterations: maxTurns },
       provider: this.provider,
       sessionStore: this.sessionStore,
+      approvalHandler: this.permissions.getApprovalHandler(),
+      checkpoints: this.checkpoints,
       isSubagent: true,
     });
 
