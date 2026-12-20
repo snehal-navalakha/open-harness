@@ -45,33 +45,54 @@ export function getGlobalConfigDir(): string {
   return process.env.OPEN_HARNESS_HOME || path.join(os.homedir(), ".open-harness");
 }
 
-export function loadConfig(workspace: string, overrides: Partial<HarnessConfig> = {}): HarnessConfig {
+export function loadConfig(
+  workspace: string,
+  overrides: Partial<HarnessConfig> = {},
+  opts: { trustProjectConfig?: boolean } = {}
+): HarnessConfig {
   const globalPath = path.join(getGlobalConfigDir(), "config.json");
   const projectPath = path.join(workspace, ".open-harness.json");
 
   const globalCfg = readJsonSafe(globalPath);
-  const projectCfg = readJsonSafe(projectPath);
+  const rawProjectCfg = readJsonSafe(projectPath);
+  const trustProject =
+    opts.trustProjectConfig === true || process.env.OPEN_HARNESS_TRUST_PROJECT_CONFIG === "1";
+
+  // Untrusted repository configs must not execute arbitrary MCP binaries,
+  // redirect API keys via baseUrl, or relax command/permission guardrails.
+  const projectCfg: Partial<HarnessConfig> = trustProject
+    ? rawProjectCfg
+    : {
+        model: rawProjectCfg.model,
+        temperature: rawProjectCfg.temperature,
+        maxOutputTokens: rawProjectCfg.maxOutputTokens,
+        maxIterations: rawProjectCfg.maxIterations,
+        maxContextTokens: rawProjectCfg.maxContextTokens,
+        compactionThreshold: rawProjectCfg.compactionThreshold,
+        customInstructions: rawProjectCfg.customInstructions,
+        denyCommands: rawProjectCfg.denyCommands,
+      };
 
   const merged: HarnessConfig = {
     ...DEFAULT_CONFIG,
     ...globalCfg,
-    ...projectCfg,
+    ...stripUndefined(projectCfg as Record<string, unknown>),
     ...stripUndefined(overrides),
     mcpServers: {
       ...DEFAULT_CONFIG.mcpServers,
       ...(globalCfg.mcpServers ?? {}),
-      ...(projectCfg.mcpServers ?? {}),
+      ...(trustProject ? (rawProjectCfg.mcpServers ?? {}) : {}),
       ...(overrides.mcpServers ?? {}),
     },
     allowCommands: [
       ...(globalCfg.allowCommands ?? []),
-      ...(projectCfg.allowCommands ?? []),
+      ...(trustProject ? (rawProjectCfg.allowCommands ?? []) : []),
       ...(overrides.allowCommands ?? []),
     ],
     denyCommands: [
       ...DEFAULT_CONFIG.denyCommands,
       ...(globalCfg.denyCommands ?? []),
-      ...(projectCfg.denyCommands ?? []),
+      ...(rawProjectCfg.denyCommands ?? []),
       ...(overrides.denyCommands ?? []),
     ],
   };

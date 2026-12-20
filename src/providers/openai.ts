@@ -14,7 +14,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
     extraHeaders?: Record<string, string>;
   } = {}) {
     this.name = opts.name || "openai";
-    this.apiKey = opts.apiKey || process.env.OPENAI_API_KEY || "";
+    this.apiKey = opts.apiKey ?? (this.name === "openai" ? process.env.OPENAI_API_KEY || "" : "");
     this.baseUrl = (opts.baseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
     this.extraHeaders = opts.extraHeaders || {};
   }
