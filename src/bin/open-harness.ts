@@ -91,6 +91,12 @@ async function main() {
   const store = new SessionStore();
   const existingSession = flags.session ? store.load(String(flags.session)) ?? undefined : undefined;
   const agent = new CodingAgent({ workspace, config, sessionStore: store, session: existingSession });
+  const cleanup = () => {
+    agent.dispose();
+    process.exit(130);
+  };
+  process.once("SIGINT", cleanup);
+  process.once("SIGTERM", cleanup);
   await agent.initMCP();
 
   if (flags.prompt) {

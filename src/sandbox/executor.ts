@@ -24,6 +24,7 @@ export class ShellExecutor {
   private readonly sandboxMode: SandboxMode;
   private readonly dockerImage: string;
   private readonly bgProcesses = new Map<string, BackgroundProcess>();
+  private readonly activeChildren = new Set<ChildProcess>();
 
   constructor(opts: { workspace: string; sandboxMode: SandboxMode; dockerImage: string }) {
     this.workspace = path.resolve(opts.workspace);
@@ -128,6 +129,7 @@ export class ShellExecutor {
         stdio: ["ignore", "pipe", "pipe"],
         detached: process.platform !== "win32",
       });
+      this.activeChildren.add(child);
 
       let stdout = "";
       let stderr = "";
@@ -156,6 +158,7 @@ export class ShellExecutor {
       });
 
       child.on("error", (err) => {
+        this.activeChildren.delete(child);
         if (!finished) {
           finished = true;
           clearTimeout(timer);
@@ -164,6 +167,7 @@ export class ShellExecutor {
       });
 
       child.on("close", (code) => {
+        this.activeChildren.delete(child);
         if (!finished) {
           finished = true;
           clearTimeout(timer);
@@ -210,6 +214,10 @@ export class ShellExecutor {
   }
 
   dispose(): void {
+    for (const child of this.activeChildren) {
+      this.killProcessTree(child, "SIGTERM");
+    }
+    this.activeChildren.clear();
     for (const [id] of this.bgProcesses) {
       this.killBackground(id);
     }
