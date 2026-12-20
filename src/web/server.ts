@@ -223,8 +223,12 @@ export async function startWebServer(opts: {
         const body = await readBody(req);
         const agent = getOrCreateAgent(id);
         if (!agent) return sendJson(res, 404, { error: "Session not found" });
-        const result = agent.rewind(typeof body.checkpointId === "string" ? body.checkpointId : undefined);
-        return sendJson(res, 200, { result, checkpoints: agent.checkpoints.list() });
+        try {
+          const result = agent.rewind(typeof body.checkpointId === "string" ? body.checkpointId : undefined);
+          return sendJson(res, 200, { result, checkpoints: agent.checkpoints.list() });
+        } catch (err) {
+          return sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
       }
 
       const chatMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/chat$/);
