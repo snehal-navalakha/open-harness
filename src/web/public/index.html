@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>open-harness Studio</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #111622;
+      --panel-2: #171d2c;
+      --border: #252e42;
+      --text: #e6ecf8;
+      --muted: #8b97b1;
+      --accent: #6c8cff;
+      --accent-soft: rgba(108, 140, 255, 0.14);
+      --green: #3ddc97;
+      --yellow: #f7c948;
+      --red: #ff6b7a;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 260px 1fr 420px;
+      grid-template-rows: 48px 1fr;
+      overflow: hidden;
+    }
+    header {
+      grid-column: 1 / -1;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(108, 140, 255, 0.35);
+      font-weight: 600;
+    }
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    select, input, button {
+      font-family: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+    button {
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #080c14;
+      font-weight: 600;
+    }
+    aside.sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .section-head {
+      padding: 10px 12px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .session-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .session-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      font-size: 13px;
+    }
+    .session-item:hover { background: var(--panel-2); }
+    .session-item.active {
+      background: var(--accent-soft);
+      border-color: rgba(108, 140, 255, 0.4);
+    }
+    .session-meta {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .usage-box {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      display: grid;
+      gap: 4px;
+    }
+    main.chat-pane {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg {
+      max-width: 92%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      line-height: 1.5;
+      font-size: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #1d2944;
+      border: 1px solid #304470;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+    .tool-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .tool-card.error { border-left-color: var(--red); }
+    .tool-card.ok { border-left-color: var(--green); }
+    .tool-head {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .tool-out {
+      color: var(--muted);
+      max-height: 160px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    .composer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      gap: 8px;
+    }
+    .composer input {
+      flex: 1;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    section.workspace-pane {
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      padding: 0 8px;
+      gap: 4px;
+    }
+    .tab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 10px 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .tab.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+    .tab-body {
+      flex: 1;
+      overflow: auto;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .file-item {
+      padding: 4px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .file-item:hover { background: var(--panel-2); }
+    pre.code {
+      background: #090c12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      overflow: auto;
+      white-space: pre-wrap;
+      margin: 8px 0 0;
+    }
+    .task-card {
+      font-family: var(--sans);
+      padding: 8px 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .status-pill {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+    }
+    .status-pill.completed { color: var(--green); border-color: rgba(61, 220, 151, 0.4); }
+    .status-pill.in_progress { color: var(--yellow); border-color: rgba(247, 201, 72, 0.4); }
+    .term-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .term-row input { flex: 1; font-family: var(--mono); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>open-harness</span>
+      <span class="badge">Web Studio</span>
+      <span id="workspace-label" style="font-size:12px;color:var(--muted);font-weight:400;"></span>
+    </div>
+    <div class="header-controls">
+      <span id="model-badge"></span>
+      <select id="mode-select" title="Permission mode">
+        <option value="ask">ask</option>
+        <option value="auto-edit">auto-edit</option>
+        <option value="plan">plan</option>
+        <option value="yolo">yolo</option>
+      </select>
+      <button id="rewind-btn" title="Rewind last checkpoint">Rewind</button>
+      <button id="refresh-btn">Refresh</button>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div class="section-head">
+      <span>Sessions</span>
+      <button id="new-session-btn" class="primary">+ New</button>
+    </div>
+    <div id="session-list" class="session-list"></div>
+    <div id="usage-box" class="usage-box">
+      <div>Tokens: 0 in / 0 out</div>
+      <div>Est. cost: $0.0000</div>
+      <div>Checkpoints: 0</div>
+    </div>
+  </aside>
+
+  <main class="chat-pane">
+    <div id="messages" class="messages"></div>
+    <form id="chat-form" class="composer">
+      <input id="chat-input" type="text" placeholder="Ask open-harness to explore, edit, test, or run /help..." autocomplete="off" />
+      <button type="submit" class="primary" id="send-btn">Send</button>
+    </form>
+  </main>
+
+  <section class="workspace-pane">
+    <div class="tabs">
+      <button class="tab active" data-tab="files">Files</button>
+      <button class="tab" data-tab="diff">Diff</button>
+      <button class="tab" data-tab="tasks">Tasks</button>
+      <button class="tab" data-tab="terminal">Terminal</button>
+    </div>
+    <div id="tab-body" class="tab-body"></div>
+  </section>
+
+  <script>
+    const state = {
+      sessions: [],
+      activeId: null,
+      activeSession: null,
+      activeTab: "files",
+      files: [],
+      selectedFile: null,
+      selectedFileContent: "",
+      diff: { status: "", diff: "" },
+      termHistory: [],
+      streaming: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function authHeaders(extra = {}) {
+      const token = localStorage.getItem("open_harness_token") || "";
+      return token ? { ...extra, authorization: `Bearer ${token}` } : { ...extra };
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { ...opts, headers: authHeaders(opts.headers || {}) });
+      if (res.status === 401) {
+        const entered = window.prompt("Enter open-harness Web Studio bearer token:");
+        if (entered) {
+          localStorage.setItem("open_harness_token", entered.trim());
+          return api(path, opts);
+        }
+      }
+      return res.json();
+    }
+
+    async function boot() {
+      const health = await api("/api/health");
+      $("workspace-label").textContent = health.workspace || "";
+      $("model-badge").textContent = `${health.provider}/${health.model} (${health.sandboxMode})`;
+      await loadSessions();
+      await loadFiles();
+      renderTab();
+    }
+
+    async function loadSessions() {
+      const data = await api("/api/sessions");
+      state.sessions = data.sessions || [];
+      if (!state.activeId && state.sessions.length > 0) {
+        state.activeId = state.sessions[0].id;
+      }
+      renderSessions();
+      if (state.activeId) {
+        await selectSession(state.activeId);
+      }
+    }
+
+    async function selectSession(id) {
+      state.activeId = id;
+      const data = await api(`/api/sessions/${encodeURIComponent(id)}`);
+      state.activeSession = data.session;
+      $("mode-select").value = state.activeSession.metadata.permissionMode;
+      renderSessions();
+      renderMessages();
+      renderUsage();
+      if (state.activeTab === "tasks") renderTab();
+    }
+
+    function renderSessions() {
+      const el = $("session-list");
+      el.innerHTML = "";
+      for (const s of state.sessions) {
+        const div = document.createElement("div");
+        div.className = "session-item" + (s.id === state.activeId ? " active" : "");
+        div.innerHTML = `<div>${escapeHtml(s.title)}</div><div class="session-meta">${escapeHtml(s.model)} · ${s.messageCount} msgs</div>`;
+        div.onclick = () => selectSession(s.id);
+        el.appendChild(div);
+      }
+    }
+
+    function renderUsage() {
+      const s = state.activeSession;
+      if (!s) return;
+      const u = s.metadata.usage || { inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0 };
+      $("usage-box").innerHTML = `
+        <div>Tokens: ${u.inputTokens.toLocaleString()} in / ${u.outputTokens.toLocaleString()} out</div>
+        <div>Est. cost: $${u.estimatedCostUsd.toFixed(4)}</div>
+        <div>Checkpoints: ${(s.checkpoints || []).length}</div>
+      `;
+    }
+
+    function renderMessages() {
+      const el = $("messages");
+      el.innerHTML = "";
+      const msgs = state.activeSession?.messages || [];
+      if (msgs.length === 0) {
+        el.innerHTML = `<div class="msg assistant">Ready. Try asking <strong>"list files in this workspace"</strong> or <strong>"check git status"</strong>, or run <strong>/help</strong>.</div>`;
+        return;
+      }
+      const toolResultsById = new Map();
+      for (const m of msgs) {
+        if (m.role === "tool" && m.toolCallId) {
+          toolResultsById.set(m.toolCallId, m);
+        }
+      }
+      const renderedToolIds = new Set();
+      for (const m of msgs) {
+        if (m.role === "user") {
+          appendMessageEl("user", m.content);
+        } else if (m.role === "assistant") {
+          if (m.content) appendMessageEl("assistant", m.content);
+          for (const tc of m.toolCalls || []) {
+            const tr = toolResultsById.get(tc.id);
+            if (tr) renderedToolIds.add(tc.id);
+            appendToolCard(tc.name, JSON.stringify(tc.arguments), tr ? tr.content : "", tr ? tr.isError : false);
+          }
+        } else if (m.role === "tool") {
+          if (m.toolCallId && renderedToolIds.has(m.toolCallId)) continue;
+          appendToolCard(m.toolName || "tool", "", m.content, m.isError);
+        }
+      }
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function appendMessageEl(role, text) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+      $("messages").appendChild(div);
+      $("messages").scrollTop = $("messages").scrollHeight;
+      return div;
+    }
+
+    function appendToolCard(name, args, output, isError) {
+      const div = document.createElement("div");
+      div.className = `tool-card ${output ? (isError ? "error" : "ok") : ""}`;
+      div.innerHTML = `<div class="tool-head"><span>${escapeHtml(name)}</span><span>${isError ? "error" : output ? "ok" : "running"}</span></div>` +
+        (args ? `<div class="tool-out">${escapeHtml(args.slice(0, 200))}</div>` : "") +
+        (output ? `<div class="tool-out">${escapeHtml(output.slice(0, 1000))}</div>` : "");
+      $("messages").appendChild(div);
+      $("messages").scrollTop = $("messages").scrollHeight;
+      return div;
+    }
+
+    async function sendChat(text) {
+      if (!state.activeId || state.streaming) return;
+      state.streaming = true;
+      $("send-btn").disabled = true;
+      appendMessageEl("user", text);
+      let assistantEl = null;
+
+      try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(state.activeId)}/chat`, {
+          method: "POST",
+          headers: authHeaders({ "content-type": "application/json" }),
+          body: JSON.stringify({ message: text }),
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split("\n\n");
+          buffer = blocks.pop() || "";
+
+          for (const block of blocks) {
+            const lines = block.split("\n");
+            let eventType = "";
+            let dataStr = "";
+            for (const l of lines) {
+              if (l.startsWith("event:")) eventType = l.slice(6).trim();
+              if (l.startsWith("data:")) dataStr += l.slice(5).trim();
+            }
+            if (!dataStr) continue;
+            const payload = JSON.parse(dataStr);
+
+            if (eventType === "text_delta") {
+              if (!assistantEl) assistantEl = appendMessageEl("assistant", "");
+              assistantEl.textContent += payload.text || "";
+              $("messages").scrollTop = $("messages").scrollHeight;
+            } else if (eventType === "tool_start") {
+              assistantEl = null;
+              appendToolCard(payload.toolCall.name, JSON.stringify(payload.toolCall.arguments), "", false);
+            } else if (eventType === "tool_end") {
+              appendToolCard(payload.toolCall.name, "", payload.result.output, payload.result.isError);
+            } else if (eventType === "tasks_updated") {
+              if (state.activeSession) state.activeSession.tasks = payload.tasks;
+              if (state.activeTab === "tasks") renderTab();
+            } else if (eventType === "done" && payload.session) {
+              state.activeSession = payload.session;
+              renderUsage();
+              await loadSessions();
+              await loadFiles();
+              if (state.activeTab === "diff") await loadDiff();
+              renderTab();
+            } else if (eventType === "error") {
+              appendToolCard("error", "", payload.message || "Unknown error", true);
+            }
+          }
+        }
+      } finally {
+        state.streaming = false;
+        $("send-btn").disabled = false;
+      }
+    }
+
+    async function loadFiles() {
+      const data = await api("/api/files");
+      state.files = data.files || [];
+    }
+
+    async function openFile(rel) {
+      state.selectedFile = rel;
+      const data = await api(`/api/file?path=${encodeURIComponent(rel)}`);
+      state.selectedFileContent = data.content || data.error || "";
+      renderTab();
+    }
+
+    async function loadDiff() {
+      state.diff = await api("/api/diff");
+    }
+
+    function renderTab() {
+      const el = $("tab-body");
+      if (state.activeTab === "files") {
+        const listHtml = state.files.map((f) => `<div class="file-item" data-file="${escapeHtml(f)}">${escapeHtml(f)}</div>`).join("");
+        el.innerHTML = (state.selectedFile
+          ? `<div style="margin-bottom:8px;color:var(--accent)">${escapeHtml(state.selectedFile)} <button id="close-file-btn" style="float:right">Back</button></div><pre class="code">${escapeHtml(state.selectedFileContent)}</pre>`
+          : listHtml || "<div style='color:var(--muted)'>No files found.</div>");
+        el.querySelectorAll(".file-item").forEach((n) => {
+          n.onclick = () => openFile(n.getAttribute("data-file"));
+        });
+        const backBtn = $("close-file-btn");
+        if (backBtn) backBtn.onclick = () => { state.selectedFile = null; renderTab(); };
+      } else if (state.activeTab === "diff") {
+        el.innerHTML = `<div><strong>Git Status</strong></div><pre class="code">${escapeHtml(state.diff.status || "(clean)")}</pre><div style="margin-top:10px"><strong>Git Diff</strong></div><pre class="code">${escapeHtml(state.diff.diff || "(no unstaged changes)")}</pre>`;
+      } else if (state.activeTab === "tasks") {
+        const tasks = state.activeSession?.tasks || [];
+        el.innerHTML = tasks.length
+          ? tasks.map((t) => {
+              const safeStatus = escapeHtml(t.status || "pending");
+              return `<div class="task-card"><span>${escapeHtml(t.title)}</span><span class="status-pill ${safeStatus}">${safeStatus}</span></div>`;
+            }).join("")
+          : "<div style='color:var(--muted);font-family:var(--sans)'>No tasks in this session yet.</div>";
+      } else if (state.activeTab === "terminal") {
+        el.innerHTML = `
+          <form id="term-form" class="term-row">
+            <input id="term-input" placeholder="Run command in workspace..." />
+            <button type="submit" class="primary">Run</button>
+          </form>
+          <pre class="code">${escapeHtml(state.termHistory.join("\n\n") || "$ ready")}</pre>
+        `;
+        $("term-form").onsubmit = async (e) => {
+          e.preventDefault();
+          const cmd = $("term-input").value.trim();
+          if (!cmd) return;
+          const res = await api("/api/terminal", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ command: cmd, sessionId: state.activeId }),
+          });
+          const out = res.error ? `[blocked] ${res.error}` : `${res.stdout || ""}${res.stderr ? "\n" + res.stderr : ""}\n[exit=${res.exitCode}]`;
+          state.termHistory.push(`$ ${cmd}\n${out}`);
+          renderTab();
+        };
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    $("chat-form").onsubmit = (e) => {
+      e.preventDefault();
+      const val = $("chat-input").value.trim();
+      if (!val) return;
+      $("chat-input").value = "";
+      sendChat(val);
+    };
+
+    $("new-session-btn").onclick = async () => {
+      const data = await api("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) });
+      state.activeId = data.session.metadata.id;
+      await loadSessions();
+    };
+
+    $("mode-select").onchange = async (e) => {
+      if (!state.activeId) return;
+      await api(`/api/sessions/${encodeURIComponent(state.activeId)}/settings`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ permissionMode: e.target.value }),
+      });
+    };
+
+    $("rewind-btn").onclick = async () => {
+      if (!state.activeId) return;
+      const res = await api(`/api/sessions/${encodeURIComponent(state.activeId)}/rewind`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.error) alert(res.error);
+      else {
+        await selectSession(state.activeId);
+        await loadFiles();
+        if (state.activeTab === "diff") await loadDiff();
+        renderTab();
+      }
+    };
+
+    $("refresh-btn").onclick = async () => {
+      await loadFiles();
+      if (state.activeTab === "diff") await loadDiff();
+      renderTab();
+    };
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.onclick = async () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.activeTab = btn.getAttribute("data-tab");
+        if (state.activeTab === "diff") await loadDiff();
+        renderTab();
+      };
+    });
+
+    boot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.open-harness/
+coverage/
+*.log
+.DS_Store
+.env
+.env.local
